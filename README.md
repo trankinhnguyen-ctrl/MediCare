@@ -53,3 +53,4 @@ Import functions from `src/api` or `dist/api` after compilation. Every response 
 - Data resets whenever the process starts.
 - `ALTERNATIVE_DOCTOR_NOT_FOUND` is retained as an explicit domain error required by the finalized design.
 - This project is for function-based integration and demonstration, not HTTP deployment.# MediCare
+# MediCare
