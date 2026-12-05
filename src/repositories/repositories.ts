@@ -3,6 +3,7 @@ import type { Appointment, Doctor, Hospital, Notification, Patient, Schedule, Sp
 
 export class PatientRepository {
   findByPhone(phone: string): Patient | undefined { return db.patients.find(x => x.phone === phone); }
+  findByEmail(email: string): Patient | undefined { return db.patients.find(x => x.email?.trim().toLowerCase() === email); }
   findById(id: string): Patient | undefined { return db.patients.find(x => x.id === id); }
   create(patient: Patient): Patient { db.patients.push(patient); return patient; }
 }

@@ -104,24 +104,35 @@ Mọi API đều phải sử dụng cấu trúc phản hồi dùng chung này.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `registerPatient` | FullName, Phone, Email, Password, DOB, Gender | Patient |
+| `registerPatient` | FullName, Phone, Email?, Password, DOB, Gender | PatientResponse |
 | `requestOTP` | Phone | OTP Expiry |
 | `verifyOTP` | Phone, OTP | Verified |
-| `loginPatient` | Phone, Password | Patient |
+| `loginPatient` | Phone, Password | PatientResponse |
 | `logoutPatient` | None | null |
-| `getCurrentPatient` | Current Session | Patient |
+| `getCurrentPatient` | Current Session | PatientResponse |
 
 **Các quy tắc:**
 
+* `PatientResponse` không chứa password; password chỉ được giữ trong dữ liệu Patient nội bộ để xác thực.
 * OTP gồm 6 chữ số.
 * OTP hết hạn sau 5 phút.
-* OTP chỉ dùng một lần.
-* Yêu cầu OTP mới sẽ làm vô hiệu hóa OTP trước đó.
+* OTP chỉ được xác minh một lần.
+* OTP và trạng thái xác minh được lưu độc lập theo số điện thoại.
+* Yêu cầu OTP mới sẽ vô hiệu hóa OTP và trạng thái xác minh cũ của cùng số điện thoại.
+* Trạng thái xác minh giữ hiệu lực đến hết thời hạn của challenge, không gia hạn sau khi xác minh thành công.
+* Đăng ký phải dùng đúng số điện thoại đã xác minh và không được dùng xác minh của số khác.
+* OTP challenge chỉ bị xóa sau đăng ký thành công hoặc khi hết hạn.
+* OTP sai không đánh dấu challenge đã xác minh.
 * Số điện thoại đã đăng ký thì không thể đăng ký lại.
+* Email là tùy chọn; nếu được cung cấp thì phải duy nhất.
+* `fullName`, `phone`, `password`, `dob` bắt buộc; `dob` không được nằm trong tương lai.
+* `gender` phải thuộc `Gender` type hiện có: `MALE`, `FEMALE`, `OTHER`.
 * Đăng ký chỉ diễn ra sau khi xác thực OTP thành công.
 * Đăng nhập tạo một session giả lập.
 * Đăng xuất xóa session.
 * `getCurrentPatient` lấy thông tin bệnh nhân gắn với session hiện tại.
+* OTP debug chỉ tồn tại cho test, hoặc development/demo khi `OTP_DEBUG_ENABLED=true`; production luôn tắt OTP debug.
+* `requestOTP` không trả OTP debug trong response mặc định.
 
 ### 4.2 Doctor
 

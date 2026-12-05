@@ -8,12 +8,14 @@ import { NotificationService } from "../services/NotificationService.js";
 import { AppointmentRepository, NotificationRepository } from "../repositories/repositories.js";
 import { uid, nowIso } from "../utils/common.js";
 import * as db from "../data/mockData.js";
+import { authService } from "../api/context.js";
+import { registerPatient, requestOTP, verifyOTP, loginPatient } from "../api/AuthApi.js";
 
 function registerAndLogin(phone = "0912345678", email?: string) {
   const auth = new AuthService();
   const otpRequest = auth.requestOTP(phone);
   assert.equal(otpRequest.success, true);
-  const otp = auth.getOTPDebugCode();
+  const otp = auth.getOTPDebugCode(phone);
   assert.ok(otp);
   assert.equal(auth.verifyOTP(phone, otp).success, true);
   const patient = auth.register({ fullName: "Test Patient", phone, email, password: "secret123", dob: "1990-01-01", gender: "OTHER" });
@@ -40,13 +42,13 @@ test("OTP expires and cannot be reused after verification", () => {
   let clock = 1000000;
   const auth = new AuthService(undefined, () => clock);
   assert.equal(auth.requestOTP("0911111111").success, true);
-  const otp = auth.getOTPDebugCode(); assert.ok(otp);
+  const otp = auth.getOTPDebugCode("0911111111"); assert.ok(otp);
   clock += 5 * 60 * 1000 + 1;
   assert.equal(auth.verifyOTP("0911111111", otp).success, false);
 
   const auth2 = new AuthService();
   assert.equal(auth2.requestOTP("0912222222").success, true);
-  const otp2 = auth2.getOTPDebugCode(); assert.ok(otp2);
+  const otp2 = auth2.getOTPDebugCode("0912222222"); assert.ok(otp2);
   assert.equal(auth2.verifyOTP("0912222222", otp2).success, true);
   assert.equal(auth2.verifyOTP("0912222222", otp2).success, false);
 });
@@ -54,7 +56,7 @@ test("OTP expires and cannot be reused after verification", () => {
 test("duplicate phone is rejected before OTP and after registration", () => {
   const auth = new AuthService();
   assert.equal(auth.requestOTP("0913333333").success, true);
-  const otp = auth.getOTPDebugCode(); assert.ok(otp);
+  const otp = auth.getOTPDebugCode("0913333333"); assert.ok(otp);
   auth.verifyOTP("0913333333", otp);
   assert.equal(auth.register({ fullName: "Patient One", phone: "0913333333", password: "secret123", dob: "1990-01-01", gender: "MALE" }).success, true);
   assert.equal(auth.requestOTP("0913333333").success, false);
@@ -62,11 +64,11 @@ test("duplicate phone is rejected before OTP and after registration", () => {
 
 test("email is optional and invalid supplied email is rejected", () => {
   const auth = new AuthService();
-  auth.requestOTP("0914444444"); const otp = auth.getOTPDebugCode(); assert.ok(otp); auth.verifyOTP("0914444444", otp);
+  auth.requestOTP("0914444444"); const otp = auth.getOTPDebugCode("0914444444"); assert.ok(otp); auth.verifyOTP("0914444444", otp);
   assert.equal(auth.register({ fullName: "No Email", phone: "0914444444", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, true);
 
   const auth2 = new AuthService();
-  auth2.requestOTP("0915555555"); const otp2 = auth2.getOTPDebugCode(); assert.ok(otp2); auth2.verifyOTP("0915555555", otp2);
+  auth2.requestOTP("0915555555"); const otp2 = auth2.getOTPDebugCode("0915555555"); assert.ok(otp2); auth2.verifyOTP("0915555555", otp2);
   assert.equal(auth2.register({ fullName: "Bad Email", phone: "0915555555", email: "invalid", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, false);
 });
 
@@ -209,4 +211,151 @@ test("doctor replacement requires ownership and rejects terminal appointments", 
     assert.equal(terminalAppointments.setStatusForTesting(createdTerminal.data.id, "COMPLETED").success, true);
     assert.equal(terminalAppointments.rescheduleDoctor(createdTerminal.data.id).success, false);
   }
+});
+
+test("patient responses never expose passwords", () => {
+  const auth = new AuthService();
+  auth.requestOTP("0922222222");
+  const otp = auth.getOTPDebugCode("0922222222"); assert.ok(otp);
+  auth.verifyOTP("0922222222", otp);
+  const registered = auth.register({ fullName: "Safe Patient", phone: "0922222222", email: "safe.patient@medicare.test", password: "secret123", dob: "1992-02-02", gender: "FEMALE" });
+  assert.equal(registered.success, true);
+  if (registered.success) assert.equal("password" in registered.data, false);
+
+  const loggedIn = auth.login("0922222222", "secret123");
+  assert.equal(loggedIn.success, true);
+  if (loggedIn.success) assert.equal("password" in loggedIn.data, false);
+
+  const current = auth.getCurrentPatient();
+  assert.equal(current.success, true);
+  if (current.success) assert.equal("password" in current.data, false);
+});
+
+test("OTP challenges remain independent by phone", () => {
+  const auth = new AuthService();
+  assert.equal(auth.requestOTP("0923333333").success, true);
+  assert.equal(auth.requestOTP("0924444444").success, true);
+  const otpA = auth.getOTPDebugCode("0923333333");
+  const otpB = auth.getOTPDebugCode("0924444444");
+  assert.ok(otpA); assert.ok(otpB);
+  assert.equal(auth.verifyOTP("0923333333", otpA).success, true);
+  assert.equal(auth.verifyOTP("0924444444", otpB).success, true);
+  assert.equal(auth.verifyOTP("0923333333", otpA).success, false);
+});
+
+test("new OTP invalidates old OTP and old verification state", () => {
+  const auth = new AuthService();
+  auth.requestOTP("0925555555");
+  const oldOtp = auth.getOTPDebugCode("0925555555"); assert.ok(oldOtp);
+  assert.equal(auth.verifyOTP("0925555555", oldOtp).success, true);
+
+  assert.equal(auth.requestOTP("0925555555").success, true);
+  const newOtp = auth.getOTPDebugCode("0925555555"); assert.ok(newOtp);
+  assert.equal(auth.verifyOTP("0925555555", oldOtp).success, false);
+  assert.equal(auth.verifyOTP("0925555555", newOtp).success, true);
+  assert.equal(auth.register({ fullName: "New OTP Patient", phone: "0925555555", password: "secret123", dob: "1990-01-01", gender: "MALE" }).success, true);
+});
+
+test("verified OTP state is bound to phone and retained after failed validation", () => {
+  const auth = new AuthService();
+  auth.requestOTP("0926666666");
+  const otp = auth.getOTPDebugCode("0926666666"); assert.ok(otp);
+  assert.equal(auth.verifyOTP("0926666666", otp).success, true);
+  assert.equal(auth.register({ fullName: "", phone: "0926666666", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, false);
+  assert.equal(auth.register({ fullName: "Verified Patient", phone: "0927777777", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, false);
+  assert.equal(auth.register({ fullName: "Verified Patient", phone: "0926666666", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, true);
+});
+
+test("wrong OTP is not verified", () => {
+  const auth = new AuthService();
+  auth.requestOTP("0928888888");
+  const otp = auth.getOTPDebugCode("0928888888"); assert.ok(otp);
+  assert.notEqual(otp, "000000");
+  assert.equal(auth.verifyOTP("0928888888", "000000").success, false);
+  assert.equal(auth.verifyOTP("0928888888", otp).success, true);
+});
+
+test("debug OTP follows test demo and production environment rules", () => {
+  const testAuth = new AuthService(undefined, undefined, { NODE_ENV: "test", OTP_DEBUG_ENABLED: "false" });
+  testAuth.requestOTP("0930000001");
+  assert.ok(testAuth.getOTPDebugCode("0930000001"));
+
+  const demoEnabled = new AuthService(undefined, undefined, { NODE_ENV: "demo", OTP_DEBUG_ENABLED: "true" });
+  demoEnabled.requestOTP("0930000002");
+  assert.ok(demoEnabled.getOTPDebugCode("0930000002"));
+
+  const demoDisabled = new AuthService(undefined, undefined, { NODE_ENV: "demo", OTP_DEBUG_ENABLED: "false" });
+  demoDisabled.requestOTP("0930000003");
+  assert.equal(demoDisabled.getOTPDebugCode("0930000003"), undefined);
+
+  const production = new AuthService(undefined, undefined, { NODE_ENV: "production", OTP_DEBUG_ENABLED: "true" });
+  production.requestOTP("0930000004");
+  assert.equal(production.getOTPDebugCode("0930000004"), undefined);
+});
+
+test("registration validates phone email DOB gender and OTP requirements", () => {
+  const auth = new AuthService();
+  assert.equal(auth.register({ fullName: "No OTP", phone: "0931111111", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, false);
+
+  auth.requestOTP("0931111111");
+  const otp = auth.getOTPDebugCode("0931111111"); assert.ok(otp);
+  auth.verifyOTP("0931111111", otp);
+  assert.equal(auth.register({ fullName: "Future DOB", phone: "0931111111", password: "secret123", dob: "2999-01-01", gender: "OTHER" }).success, false);
+  assert.equal(auth.register({ fullName: "Bad Gender", phone: "0931111111", password: "secret123", dob: "1990-01-01", gender: "INVALID" as never }).success, false);
+  assert.equal(auth.register({ fullName: "Valid Email", phone: "0931111111", email: "unique@medicare.test", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, true);
+
+  const duplicatePhone = new AuthService();
+  duplicatePhone.requestOTP("0932222222");
+  const duplicatePhoneOtp = duplicatePhone.getOTPDebugCode("0932222222"); assert.ok(duplicatePhoneOtp);
+  duplicatePhone.verifyOTP("0932222222", duplicatePhoneOtp);
+  assert.equal(duplicatePhone.register({ fullName: "Phone One", phone: "0932222222", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, true);
+  assert.equal(duplicatePhone.requestOTP("0932222222").success, false);
+
+  const duplicateEmail = new AuthService();
+  duplicateEmail.requestOTP("0933333333");
+  const duplicateEmailOtp = duplicateEmail.getOTPDebugCode("0933333333"); assert.ok(duplicateEmailOtp);
+  duplicateEmail.verifyOTP("0933333333", duplicateEmailOtp);
+  assert.equal(duplicateEmail.register({ fullName: "Email One", phone: "0933333333", email: "unique@medicare.test", password: "secret123", dob: "1990-01-01", gender: "MALE" }).success, false);
+});
+
+test("verified state expires and expired challenge is removed", () => {
+  let clock = 2000000;
+  const auth = new AuthService(undefined, () => clock);
+  auth.requestOTP("0934444444");
+  const otp = auth.getOTPDebugCode("0934444444"); assert.ok(otp);
+  auth.verifyOTP("0934444444", otp);
+  clock += 5 * 60 * 1000 + 1;
+  assert.equal(auth.register({ fullName: "Expired Patient", phone: "0934444444", password: "secret123", dob: "1990-01-01", gender: "OTHER" }).success, false);
+});
+
+
+test("registerPatient API supports calls with and without email", () => {
+  const phoneWithEmail = "0935555551";
+  assert.equal(requestOTP(phoneWithEmail).success, true);
+  const otpWithEmail = authService.getOTPDebugCode(phoneWithEmail); assert.ok(otpWithEmail);
+  assert.equal(verifyOTP(phoneWithEmail, otpWithEmail).success, true);
+  assert.equal(registerPatient("With Email", phoneWithEmail, "api.email@medicare.test", "x", "1990-01-01", "OTHER").success, true);
+  assert.equal(loginPatient(phoneWithEmail, "x").success, true);
+
+  const phoneWithoutEmail = "0935555552";
+  assert.equal(requestOTP(phoneWithoutEmail).success, true);
+  const otpWithoutEmail = authService.getOTPDebugCode(phoneWithoutEmail); assert.ok(otpWithoutEmail);
+  assert.equal(verifyOTP(phoneWithoutEmail, otpWithoutEmail).success, true);
+  const registered = registerPatient("Without Email", phoneWithoutEmail, "x", "1990-01-01", "MALE");
+  assert.equal(registered.success, true);
+  if (registered.success) assert.equal(registered.data.email, undefined);
+});
+
+test("password only requires a non-empty value", () => {
+  const auth = new AuthService();
+  auth.requestOTP("0935555553");
+  const otp = auth.getOTPDebugCode("0935555553"); assert.ok(otp);
+  auth.verifyOTP("0935555553", otp);
+  assert.equal(auth.register({ fullName: "Short Password", phone: "0935555553", password: "x", dob: "1990-01-01", gender: "OTHER" }).success, true);
+
+  const auth2 = new AuthService();
+  auth2.requestOTP("0935555554");
+  const otp2 = auth2.getOTPDebugCode("0935555554"); assert.ok(otp2);
+  auth2.verifyOTP("0935555554", otp2);
+  assert.equal(auth2.register({ fullName: "Empty Password", phone: "0935555554", password: "   ", dob: "1990-01-01", gender: "OTHER" }).success, false);
 });

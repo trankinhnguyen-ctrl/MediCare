@@ -36,7 +36,7 @@ async function demo(): Promise<void> {
   console.log("Hospitals:", hospitals.success ? hospitals.data.length : 0);
   console.log("Doctors:", doctors.success ? doctors.data.items.length : 0);
   console.log("OTP request:", requestOTP(phone));
-  const otp = authService.getOTPDebugCode() ?? "";
+  const otp = authService.getOTPDebugCode(phone) ?? "";
   console.log("Simulated OTP:", otp);
   console.log("OTP verification:", verifyOTP(phone, otp));
   console.log("Registration:", registerPatient("Demo Patient", phone, "demo@medicare.test", "secret123", "1995-01-01", "OTHER"));

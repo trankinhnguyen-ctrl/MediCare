@@ -12,8 +12,10 @@ A TypeScript mock implementation of a doctor-patient appointment system. It has 
 ```bash
 npm install
 npm run build
-npm start
+NODE_ENV=demo OTP_DEBUG_ENABLED=true npm start
 ```
+
+The same demo configuration is enabled automatically by `npm start`. In production, OTP debug remains disabled regardless of `OTP_DEBUG_ENABLED`.
 
 For tests:
 

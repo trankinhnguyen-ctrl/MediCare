@@ -8,6 +8,10 @@ export interface Patient {
   id: string; fullName: string; phone: string; email?: string;
   password: string; dob: string; gender: Gender; createdAt: string;
 }
+export interface PatientResponse {
+  id: string; fullName: string; phone: string; email?: string;
+  dob: string; gender: Gender; createdAt: string;
+}
 export interface Specialty { id: string; name: string; description?: string; }
 export interface Hospital { id: string; name: string; address: string; }
 export interface Doctor {
@@ -30,7 +34,7 @@ export interface Notification {
   title: string; message: string; isRead: boolean; createdAt: string;
 }
 export interface Session { patientId: string; createdAt: string; }
-export interface OTPChallenge { phone: string; code: string; expiresAt: number; verified: boolean; }
+export interface OTPChallenge { phone: string; code: string; expiresAt: number; verified: boolean; used: boolean; }
 export interface Pagination<T> { items: T[]; page: number; limit: number; total: number; }
 export interface AvailableSlot {
   slotId: string; startTime: string; endTime: string; capacity: number;

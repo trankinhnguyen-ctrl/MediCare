@@ -15,6 +15,20 @@ Interface gồm:
 - `code: ErrorCode`
 - `message: string`
 
+## PatientResponse
+
+`PatientResponse` là dữ liệu Patient an toàn để trả cho Frontend:
+
+- `id: string`
+- `fullName: string`
+- `phone: string`
+- `email?: string`
+- `dob: string`
+- `gender: Gender`
+- `createdAt: string`
+
+`PatientResponse` không chứa `password`. Password chỉ tồn tại trong Patient nội bộ.
+
 ## ApiResponse<T>
 Kiểu generic discriminated union:
 - Thành công: `{ success: true; data: T }`
